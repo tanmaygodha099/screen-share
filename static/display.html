@@ -1,0 +1,400 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ShareCast Display</title>
+<link rel="stylesheet" href="/static/style.css">
+<style>
+  body { overflow: hidden; user-select: none; }
+  body.idle-cursor { cursor: none; }
+
+  /* ---------- start gate ---------- */
+  #gate { position: fixed; inset: 0; display: grid; place-items: center; padding: 16px; z-index: 50; background: var(--bg); }
+  #gate .card { width: 100%; max-width: 420px; background: var(--panel); border: 1px solid var(--line); border-radius: 20px; padding: 28px; }
+  #gate h1 { font-size: 22px; margin: 20px 0 6px; }
+  #gate p { color: var(--muted); margin: 0 0 18px; line-height: 1.5; }
+  #gate label { font-size: 13px; color: var(--muted); font-weight: 600; display: block; margin-bottom: 6px; }
+  #gate input[type=text] { width: 100%; padding: 13px 14px; border-radius: 10px; border: 1px solid var(--line); background: var(--bg); outline: none; }
+  #gate .check { display: flex; gap: 10px; align-items: center; margin: 14px 0 4px; font-size: 14px; }
+  #gate .check input { width: 18px; height: 18px; accent-color: var(--accent); }
+  #gate button { width: 100%; margin-top: 18px; padding: 15px; font-size: 16px; }
+
+  /* ---------- idle / welcome ---------- */
+  #idle {
+    position: fixed; inset: 0; display: grid; grid-template-rows: auto 1fr auto;
+    padding: clamp(20px, 4vw, 56px);
+    background: radial-gradient(1200px 700px at 80% -10%, rgba(79,124,255,.22), transparent 60%),
+                radial-gradient(900px 600px at -10% 110%, rgba(138,92,255,.18), transparent 60%), var(--bg);
+  }
+  .topbar { display: flex; justify-content: space-between; align-items: center; font-size: clamp(16px, 1.6vw, 22px); }
+  .clock { font-variant-numeric: tabular-nums; color: var(--muted); }
+  .welcome { display: flex; align-items: center; justify-content: center; gap: clamp(30px, 6vw, 110px); flex-wrap: wrap; }
+  .steps h2 { font-size: clamp(30px, 4.2vw, 64px); margin: 0 0 clamp(16px, 2.5vw, 36px); letter-spacing: -1px; }
+  .step { display: flex; gap: 18px; align-items: flex-start; margin: clamp(12px, 1.6vw, 22px) 0; font-size: clamp(16px, 1.7vw, 26px); color: var(--muted); }
+  .step b { color: var(--text); font-weight: 600; }
+  .num { flex: none; width: 1.7em; height: 1.7em; border-radius: 50%; display: grid; place-items: center; background: var(--panel-2); color: var(--text); font-weight: 700; font-size: .85em; }
+  .url { color: var(--text); font-weight: 700; word-break: break-all; }
+  .code {
+    font-size: clamp(48px, 8vw, 128px); font-weight: 800; letter-spacing: .08em; line-height: 1;
+    font-variant-numeric: tabular-nums; color: #fff; margin-top: 8px;
+  }
+  .qrbox { background: #fff; border-radius: 22px; padding: 14px; text-align: center; color: #0b1020; }
+  .qrbox img { display: block; width: clamp(160px, 18vw, 300px); height: auto; }
+  .qrbox div { font-size: 14px; font-weight: 600; padding-top: 4px; }
+  .footnote { text-align: center; color: var(--muted); font-size: 14px; }
+  .lockbanner { color: var(--warn); font-weight: 700; }
+
+  /* ---------- stage (screens) ---------- */
+  #stage { position: fixed; inset: 0; display: grid; gap: 6px; background: #000; padding: 0; }
+  #stage.n1 { grid-template: 1fr / 1fr; }
+  #stage.n2 { grid-template: 1fr / 1fr 1fr; }
+  #stage.n3, #stage.n4 { grid-template: 1fr 1fr / 1fr 1fr; }
+  #stage.focus { grid-template: 1fr / 1fr; }
+  #stage.focus .tile:not(.focused) { display: none; }
+  .tile { position: relative; background: #000; overflow: hidden; min-width: 0; min-height: 0; }
+  .tile video { width: 100%; height: 100%; object-fit: contain; display: block; background: #000; }
+  body.fill .tile video { object-fit: cover; }
+  .tag {
+    position: absolute; left: 12px; bottom: 12px; padding: 6px 12px; border-radius: 8px;
+    background: rgba(11,16,32,.72); backdrop-filter: blur(6px); font-weight: 600; font-size: 15px;
+    transition: opacity .3s;
+  }
+  .tilebtns { position: absolute; top: 12px; right: 12px; display: flex; gap: 8px; opacity: 0; transition: opacity .2s; }
+  body.show-ui .tilebtns { opacity: 1; }
+  body:not(.show-ui) .n1 .tag, body:not(.show-ui) .focus .tag { opacity: 0; }
+  .tilebtns button { padding: 8px 12px; font-size: 13px; background: rgba(11,16,32,.8); backdrop-filter: blur(6px); }
+  .tilebtns button.danger { background: rgba(239,83,80,.9); }
+  .pausedov { position: absolute; inset: 0; display: grid; place-items: center; background: rgba(11,16,32,.92); font-size: clamp(18px, 2.4vw, 34px); font-weight: 700; color: var(--muted); }
+  .waiting { position: absolute; inset: 0; display: grid; place-items: center; color: var(--muted); font-size: 18px; }
+
+  /* join badge visible while sharing */
+  #badge {
+    position: fixed; top: 14px; left: 14px; z-index: 20; padding: 8px 14px; border-radius: 10px;
+    background: rgba(11,16,32,.78); backdrop-filter: blur(6px); font-size: 14px; color: var(--muted);
+    transition: opacity .3s;
+  }
+  #badge b { color: #fff; font-size: 18px; letter-spacing: 2px; font-variant-numeric: tabular-nums; }
+  body:not(.show-ui) #badge.autohide { opacity: 0; }
+
+  /* host toolbar */
+  #toolbar {
+    position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); z-index: 30;
+    display: flex; gap: 8px; padding: 8px; border-radius: 14px; flex-wrap: wrap; justify-content: center;
+    background: rgba(20,27,47,.92); border: 1px solid var(--line); backdrop-filter: blur(8px);
+    opacity: 0; pointer-events: none; transition: opacity .2s; max-width: calc(100vw - 32px);
+  }
+  body.show-ui #toolbar { opacity: 1; pointer-events: auto; }
+  #toolbar button { padding: 9px 14px; font-size: 14px; }
+  #toolbar button.on { background: var(--accent); color: #fff; }
+
+  /* toasts */
+  #toasts { position: fixed; top: 16px; right: 16px; z-index: 40; display: grid; gap: 8px; }
+  .toast { background: var(--panel); border: 1px solid var(--line); padding: 10px 16px; border-radius: 10px; font-size: 15px; animation: tin .25s ease-out; }
+  @keyframes tin { from { opacity: 0; transform: translateY(-6px); } }
+  #offline { position: fixed; top: 14px; left: 50%; transform: translateX(-50%); z-index: 45; padding: 8px 16px; border-radius: 10px; background: rgba(240,165,49,.92); color: #1a1200; font-weight: 600; font-size: 14px; }
+</style>
+</head>
+<body>
+
+<!-- one click needed: browsers only allow fullscreen + sound after user interaction -->
+<div id="gate">
+  <div class="card">
+    <div class="brand">
+      <span class="logo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="13" rx="2"/><path d="M8 21h8M12 17v4M9 10.5l3-3 3 3M12 7.5V14"/></svg></span>
+      ShareCast Display
+    </div>
+    <h1>Set up this screen</h1>
+    <p>Run this on the PC connected to the TV or projector.</p>
+    <label for="roomName">Room name</label>
+    <input id="roomName" type="text" maxlength="40" placeholder="Conference Room A">
+    <label class="check"><input type="checkbox" id="optRotate" checked> New passcode after every session</label>
+    <button class="primary" id="startBtn">Start display</button>
+  </div>
+</div>
+
+<div id="idle" class="hidden">
+  <div class="topbar">
+    <div class="brand"><span class="logo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="13" rx="2"/><path d="M8 21h8M12 17v4M9 10.5l3-3 3 3M12 7.5V14"/></svg></span><span id="roomTitle">Meeting Room</span></div>
+    <div class="clock" id="clock"></div>
+  </div>
+  <div class="welcome">
+    <div class="steps">
+      <h2>Share your screen</h2>
+      <div class="step"><span class="num">1</span><div>Connect to the same Wi-Fi as this screen</div></div>
+      <div class="step"><span class="num">2</span><div>Open <span class="url" id="urlText">…</span><br>or scan the QR code</div></div>
+      <div class="step"><span class="num">3</span><div>Enter passcode<div class="code" id="codeText">------</div></div></div>
+      <div class="lockbanner hidden" id="lockBanner">🔒 This screen is locked — new presenters can't join.</div>
+    </div>
+    <div class="qrbox"><img id="qr" alt="QR code to join"><div>Scan to join</div></div>
+  </div>
+  <div class="footnote" id="presenceText">Waiting for a presenter…</div>
+</div>
+
+<div id="stage" class="hidden"></div>
+<div id="badge" class="hidden"></div>
+
+<div id="toolbar">
+  <button id="tbLayout" title="Show one screen or all">Single view</button>
+  <button id="tbFit" title="Fit or fill the screen">Fill</button>
+  <button id="tbBadge" title="Always show join code">Pin code</button>
+  <button id="tbLock" title="Stop new presenters from joining">Lock</button>
+  <button id="tbCode" title="Generate a new passcode">New passcode</button>
+  <button id="tbFull" title="Toggle fullscreen">Fullscreen</button>
+</div>
+
+<div id="toasts"></div>
+<div id="offline" class="hidden">Reconnecting to ShareCast server…</div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const ICE = [{ urls: "stun:stun.l.google.com:19302" }];
+
+let ws = null, room = null;
+let locked = false, focusId = null, badgePinned = false, retry = 0;
+const presenters = new Map();   // id -> { name, pc, tile, video, chain, sharing }
+
+function store(k, v) { try { if (v !== undefined) localStorage.setItem(k, v); return localStorage.getItem(k); } catch { return null; } }
+function toast(text) {
+  const el = document.createElement("div"); el.className = "toast"; el.textContent = text;
+  $("toasts").appendChild(el); setTimeout(() => el.remove(), 4000);
+}
+function fmtCode(c) { return c ? c.slice(0, 3) + " " + c.slice(3) : "------"; }
+
+// ---------- gate ----------
+const qs = new URLSearchParams(location.search);
+$("roomName").value = qs.get("name") || store("sc-room") || "";
+if (store("sc-rotate") === "0") $("optRotate").checked = false;
+$("startBtn").addEventListener("click", () => {
+  const name = $("roomName").value.trim() || "Meeting Room";
+  store("sc-room", name); store("sc-rotate", $("optRotate").checked ? "1" : "0");
+  $("roomTitle").textContent = name;
+  $("gate").remove();
+  document.documentElement.requestFullscreen?.().catch(() => {});
+  keepAwake();
+  connect();
+});
+
+let wakeLock = null;
+async function keepAwake() {
+  try { wakeLock = await navigator.wakeLock?.request("screen"); } catch {}
+}
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") keepAwake(); });
+
+// ---------- clock + auto-hide UI ----------
+setInterval(() => { $("clock").textContent = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }); }, 1000);
+let uiTimer;
+function pokeUI() {
+  document.body.classList.add("show-ui"); document.body.classList.remove("idle-cursor");
+  clearTimeout(uiTimer);
+  uiTimer = setTimeout(() => document.body.classList.remove("show-ui") || document.body.classList.add("idle-cursor"), 3000);
+}
+["mousemove", "mousedown", "touchstart", "keydown"].forEach((e) => addEventListener(e, pokeUI, { passive: true }));
+
+// ---------- signaling ----------
+function wsSend(m) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(m)); }
+
+// A dropped server socket does NOT stop the screens (video is peer-to-peer).
+// We reconnect with a resume token and keep the same passcode + presenters.
+function sessGet() { try { return sessionStorage.getItem("sc-token") || ""; } catch { return ""; } }
+function sessSet(v) { try { sessionStorage.setItem("sc-token", v); } catch {} }
+
+let reconnectTimer = null, offlineTimer = null;
+function connect() {
+  clearTimeout(reconnectTimer);
+  const sock = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws`);
+  ws = sock;
+  sock.onopen = () => {
+    retry = 0; clearTimeout(offlineTimer); $("offline").classList.add("hidden");
+    sock.send(JSON.stringify({ type: "display-hello", token: sessGet(), name: $("roomTitle").textContent, rotate: store("sc-rotate") !== "0" }));
+  };
+  sock.onmessage = (ev) => { if (ws === sock) handle(JSON.parse(ev.data)); };
+  sock.onclose = () => {
+    if (ws !== sock) return;
+    ws = null;
+    clearTimeout(offlineTimer);
+    offlineTimer = setTimeout(() => { if (!ws || ws.readyState !== 1) $("offline").classList.remove("hidden"); }, 4000);
+    reconnectTimer = setTimeout(connect, Math.min(5000, 400 * 2 ** retry++));
+  };
+}
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState !== "visible") return;
+  if (!ws) connect();
+  for (const p of presenters.values()) p.video?.play().catch(() => {});   // Chrome may pause background video
+});
+
+function syncPresenters(list) {
+  const live = new Set(list.map((x) => x.id));
+  for (const id of [...presenters.keys()]) if (!live.has(id)) removePresenter(id);
+  for (const { id, name } of list) {
+    if (!presenters.has(id)) presenters.set(id, { name, pc: null, tile: null, chain: Promise.resolve(), sharing: false });
+    const p = presenters.get(id);
+    const ok = p.pc && ["connected", "connecting", "new"].includes(p.pc.connectionState);
+    if (!ok) wsSend({ type: "signal", to: id, data: { kind: "reoffer" } });   // ask them to resend video
+  }
+  renderChrome();
+}
+
+function handle(m) {
+  switch (m.type) {
+    case "room":
+      room = m; locked = m.locked;
+      sessSet(m.token);
+      $("codeText").textContent = fmtCode(m.code);
+      $("urlText").textContent = m.url.replace(/^https?:\/\//, "").replace(/\/$/, "");
+      $("qr").src = m.qr;
+      syncPresenters(m.presenters || []);
+      break;
+    case "lock":
+      locked = m.locked; renderChrome(); toast(locked ? "Screen locked" : "Screen unlocked");
+      break;
+    case "presenter-joined":
+      presenters.set(m.id, { name: m.name, pc: null, tile: null, chain: Promise.resolve(), sharing: false });
+      toast(`${m.name} connected`);
+      renderChrome();
+      break;
+    case "presenter-left": {
+      const p = presenters.get(m.id);
+      if (p) toast(`${p.name} left`);
+      removePresenter(m.id);
+      break;
+    }
+    case "paused": {
+      const p = presenters.get(m.id);
+      if (p && p.tile) p.tile.querySelector(".pausedov").classList.toggle("hidden", !m.paused);
+      break;
+    }
+    case "signal": {
+      const p = presenters.get(m.from);
+      if (p) p.chain = p.chain.then(() => onSignal(m.from, m.data)).catch(console.error);
+      break;
+    }
+  }
+}
+
+async function onSignal(id, data) {
+  const p = presenters.get(id);
+  if (!p || !data) return;
+  if (data.kind === "offer") {
+    closePeer(p);
+    const pc = new RTCPeerConnection({ iceServers: ICE });
+    p.pc = pc;
+    pc.onicecandidate = (e) => e.candidate && wsSend({ type: "signal", to: id, data: { kind: "ice", candidate: e.candidate } });
+    pc.ontrack = (e) => {
+      ensureTile(id);
+      if (p.video.srcObject !== e.streams[0]) p.video.srcObject = e.streams[0];
+      p.video.play().catch(() => {});
+    };
+    pc.onconnectionstatechange = () => {
+      // the presenter rebuilds the link itself; only give up if it never comes back
+      clearTimeout(p.lostTimer);
+      if (p.pc !== pc) return;
+      if (pc.connectionState === "failed" || pc.connectionState === "disconnected") {
+        p.lostTimer = setTimeout(() => {
+          if (p.pc === pc && pc.connectionState !== "connected") { toast(`Lost video from ${p.name}`); hideTile(id); }
+        }, 25000);
+      }
+    };
+    await pc.setRemoteDescription({ type: "offer", sdp: data.sdp });
+    const answer = await pc.createAnswer();
+    await pc.setLocalDescription(answer);
+    wsSend({ type: "signal", to: id, data: { kind: "answer", sdp: answer.sdp } });
+    p.sharing = true;
+    ensureTile(id);
+    if (!focusId || !presenters.get(focusId)?.sharing) focusId = null;
+    renderChrome();
+  } else if (data.kind === "ice" && p.pc && data.candidate) {
+    await p.pc.addIceCandidate(data.candidate);
+  } else if (data.kind === "stop") {
+    hideTile(id);
+  }
+}
+
+function closePeer(p) { clearTimeout(p.lostTimer); if (p.pc) { p.pc.close(); p.pc = null; } }
+
+// ---------- tiles ----------
+function ensureTile(id) {
+  const p = presenters.get(id);
+  if (p.tile) return;
+  const tile = document.createElement("div");
+  tile.className = "tile";
+  tile.innerHTML = `
+    <video autoplay playsinline></video>
+    <div class="waiting">Connecting…</div>
+    <div class="pausedov hidden">⏸ ${escapeHtml(p.name)} paused sharing</div>
+    <div class="tag"></div>
+    <div class="tilebtns">
+      <button data-act="focus">Show only this</button>
+      <button data-act="kick" class="danger">Remove</button>
+    </div>`;
+  tile.querySelector(".tag").textContent = p.name;
+  p.video = tile.querySelector("video");
+  p.video.addEventListener("playing", () => tile.querySelector(".waiting").remove(), { once: true });
+  tile.querySelector('[data-act="focus"]').onclick = () => { focusId = focusId === id ? null : id; renderChrome(); };
+  tile.querySelector('[data-act="kick"]').onclick = () => wsSend({ type: "kick", id });
+  tile.addEventListener("dblclick", () => { focusId = focusId === id ? null : id; renderChrome(); });
+  p.tile = tile;
+  $("stage").appendChild(tile);
+}
+
+function hideTile(id) {
+  const p = presenters.get(id);
+  if (!p) return;
+  closePeer(p);
+  p.sharing = false;
+  if (p.tile) { p.tile.remove(); p.tile = null; p.video = null; }
+  if (focusId === id) focusId = null;
+  renderChrome();
+}
+
+function removePresenter(id) { hideTile(id); presenters.delete(id); renderChrome(); }
+
+function escapeHtml(s) { return s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
+
+// ---------- layout ----------
+function renderChrome() {
+  const sharing = [...presenters.entries()].filter(([, p]) => p.tile);
+  const n = sharing.length;
+  $("idle").classList.toggle("hidden", n > 0);
+  $("stage").classList.toggle("hidden", n === 0);
+  $("stage").className = n ? `n${Math.min(n, 4)}` + (focusId ? " focus" : "") : "hidden";
+  for (const [id, p] of sharing) {
+    p.tile.classList.toggle("focused", id === focusId);
+    p.tile.querySelector('[data-act="focus"]').textContent = id === focusId ? "Show all" : "Show only this";
+    p.tile.querySelector('[data-act="focus"]').classList.toggle("hidden", n < 2);
+  }
+
+  $("lockBanner").classList.toggle("hidden", !locked);
+  $("tbLock").textContent = locked ? "Unlock" : "Lock";
+  $("tbLock").classList.toggle("on", locked);
+  $("tbLayout").classList.toggle("hidden", n < 2);
+  $("tbLayout").textContent = focusId ? "Show all" : "Single view";
+
+  const connectedOnly = presenters.size - n;
+  $("presenceText").textContent = presenters.size === 0 ? "Waiting for a presenter…"
+    : `${presenters.size} connected${connectedOnly ? ` · ${connectedOnly} not sharing yet` : ""}`;
+
+  const badge = $("badge");
+  badge.classList.toggle("hidden", n === 0 || !room);
+  badge.classList.toggle("autohide", !badgePinned);
+  $("tbBadge").classList.toggle("on", badgePinned);
+  if (room) badge.innerHTML = locked ? "🔒 Locked"
+    : `Join: ${escapeHtml($("urlText").textContent)} &nbsp;·&nbsp; Code <b>${fmtCode(room.code)}</b>`;
+}
+
+$("tbLayout").onclick = () => {
+  const ids = [...presenters.entries()].filter(([, p]) => p.tile).map(([id]) => id);
+  focusId = focusId ? null : ids[ids.length - 1] || null;
+  renderChrome();
+};
+$("tbFit").onclick = () => {
+  const fill = document.body.classList.toggle("fill");
+  $("tbFit").textContent = fill ? "Fit" : "Fill";
+};
+$("tbBadge").onclick = () => { badgePinned = !badgePinned; renderChrome(); };
+$("tbLock").onclick = () => wsSend({ type: "lock", locked: !locked });
+$("tbCode").onclick = () => { wsSend({ type: "new-code" }); toast("New passcode generated"); };
+$("tbFull").onclick = () => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen().catch(() => {});
+</script>
+</body>
+</html>

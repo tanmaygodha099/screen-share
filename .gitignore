@@ -1,0 +1,7 @@
+# generated per machine; contains a private key
+certs/
+
+__pycache__/
+*.pyc
+.venv/
+venv/

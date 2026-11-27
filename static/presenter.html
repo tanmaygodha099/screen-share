@@ -1,0 +1,359 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ShareCast Presenter</title>
+<link rel="stylesheet" href="/static/style.css">
+<style>
+  body { display: grid; place-items: center; min-height: 100%; padding: 24px 16px; }
+  .card {
+    width: 100%; max-width: 440px; background: var(--panel); border: 1px solid var(--line);
+    border-radius: 20px; padding: 28px; box-shadow: 0 20px 60px rgba(0,0,0,.35);
+  }
+  h1 { font-size: 22px; margin: 22px 0 6px; }
+  p.lead { margin: 0 0 22px; color: var(--muted); line-height: 1.5; }
+  label { display: block; font-size: 13px; color: var(--muted); margin: 14px 0 6px; font-weight: 600; }
+  input[type=text] {
+    width: 100%; padding: 13px 14px; border-radius: 10px; border: 1px solid var(--line);
+    background: var(--bg); outline: none;
+  }
+  input[type=text]:focus { border-color: var(--accent); }
+  #code { font-size: 30px; letter-spacing: 10px; text-align: center; font-variant-numeric: tabular-nums; font-weight: 700; }
+  .row { display: flex; gap: 10px; }
+  .row > * { flex: 1; }
+  .full { width: 100%; margin-top: 20px; padding: 15px; font-size: 16px; }
+  .check { display: flex; align-items: center; gap: 10px; margin-top: 12px; color: var(--text); font-size: 14px; cursor: pointer; }
+  .check input { width: 18px; height: 18px; accent-color: var(--accent); }
+  .msg { margin-top: 14px; padding: 11px 13px; border-radius: 10px; font-size: 14px; line-height: 1.4; }
+  .msg.error { background: rgba(239,83,80,.14); color: #ffb3b1; border: 1px solid rgba(239,83,80,.35); }
+  .msg.info { background: rgba(79,124,255,.12); color: #c4d2ff; border: 1px solid rgba(79,124,255,.3); }
+  .status { display: flex; align-items: center; gap: 10px; margin: 20px 0 4px; font-weight: 600; }
+  .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--muted); flex: none; }
+  .dot.ok { background: var(--ok); box-shadow: 0 0 0 4px rgba(47,191,113,.2); }
+  .dot.live { background: var(--bad); box-shadow: 0 0 0 4px rgba(239,83,80,.25); animation: pulse 1.4s infinite; }
+  .dot.paused { background: var(--warn); }
+  @keyframes pulse { 50% { box-shadow: 0 0 0 8px rgba(239,83,80,0); } }
+  video#preview { width: 100%; aspect-ratio: 16/9; background: #000; border-radius: 12px; margin-top: 14px; object-fit: contain; border: 1px solid var(--line); }
+  .bigshare { display: grid; place-items: center; gap: 10px; width: 100%; margin-top: 18px; padding: 30px 16px; font-size: 18px; }
+  .bigshare svg { width: 42px; height: 42px; }
+  .linkbtn { background: none; padding: 8px 0; color: var(--muted); font-weight: 500; font-size: 14px; margin-top: 10px; }
+  .linkbtn:hover { background: none; color: var(--text); }
+  .foot { margin-top: 18px; font-size: 12px; color: var(--muted); text-align: center; }
+</style>
+</head>
+<body>
+<main class="card">
+  <div class="brand">
+    <span class="logo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="13" rx="2"/><path d="M8 21h8M12 17v4M9 10.5l3-3 3 3M12 7.5V14"/></svg></span>
+    ShareCast
+  </div>
+
+  <!-- Step 1: passcode -->
+  <section id="stepJoin">
+    <h1>Share to a room screen</h1>
+    <p class="lead">Enter the passcode shown on the TV or projector.</p>
+    <form id="joinForm" autocomplete="off">
+      <label for="code">Passcode</label>
+      <input id="code" type="text" inputmode="numeric" maxlength="7" placeholder="000000" required>
+      <label for="name">Your name</label>
+      <input id="name" type="text" maxlength="32" placeholder="e.g. Priya">
+      <button class="primary full" id="joinBtn" type="submit">Connect</button>
+    </form>
+    <div id="joinMsg" class="msg hidden"></div>
+  </section>
+
+  <!-- Step 2: share -->
+  <section id="stepShare" class="hidden">
+    <div class="status"><span class="dot" id="dot"></span><span id="statusText">Connected</span></div>
+    <div class="muted" id="roomText" style="font-size:14px"></div>
+
+    <div id="idleBox">
+      <button class="primary bigshare" id="shareBtn">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="13" rx="2"/><path d="M8 21h8M12 17v4M9 10.5l3-3 3 3M12 7.5V14"/></svg>
+        Share screen
+      </button>
+      <label class="check"><input type="checkbox" id="optAudio"> Share computer audio</label>
+      <label class="check"><input type="checkbox" id="optMotion"> Optimize for video (smoother, less sharp text)</label>
+    </div>
+
+    <div id="liveBox" class="hidden">
+      <video id="preview" autoplay muted playsinline></video>
+      <div class="row" style="margin-top:14px">
+        <button id="pauseBtn">Pause</button>
+        <button id="switchBtn">Change window</button>
+      </div>
+      <button class="danger full" id="stopBtn" style="margin-top:10px">Stop sharing</button>
+    </div>
+
+    <div id="shareMsg" class="msg hidden"></div>
+    <button class="linkbtn" id="leaveBtn">Disconnect from this room</button>
+  </section>
+
+  <div class="foot">Your screen goes directly to the display over your local network.</div>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const ICE = [{ urls: "stun:stun.l.google.com:19302" }];
+const MAX_BITRATE = 8_000_000;
+
+let ws = null, pc = null, stream = null, paused = false, joined = false;
+let chain = Promise.resolve();
+
+function store(k, v) { try { v === undefined ? null : localStorage.setItem(k, v); return localStorage.getItem(k); } catch { return null; } }
+
+function showMsg(el, text, kind = "error") {
+  el.textContent = text; el.className = "msg " + kind; if (!text) el.classList.add("hidden");
+}
+function setStatus(state, text) { $("dot").className = "dot " + state; $("statusText").textContent = text; }
+function show(step) {
+  $("stepJoin").classList.toggle("hidden", step !== "join");
+  $("stepShare").classList.toggle("hidden", step !== "share");
+}
+
+// ---------- prefill ----------
+const params = new URLSearchParams(location.search);
+if (params.get("code")) $("code").value = params.get("code").replace(/\D/g, "").slice(0, 6);
+$("name").value = store("sc-name") || "";
+($("code").value ? $("name") : $("code")).focus();
+$("code").addEventListener("input", (e) => {
+  const d = e.target.value.replace(/\D/g, "").slice(0, 6);
+  e.target.value = d;
+});
+
+const canShare = !!(navigator.mediaDevices && navigator.mediaDevices.getDisplayMedia);
+if (!window.isSecureContext) {
+  showMsg($("joinMsg"), "This page must be opened over https:// for screen sharing to work.");
+} else if (!canShare) {
+  showMsg($("joinMsg"), "This browser can't share its screen. Use Chrome, Edge, Firefox or Safari on a laptop/desktop. (Phones and tablets don't support browser screen sharing.)", "info");
+}
+
+// ---------- signaling ----------
+function wsSend(msg) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(msg)); }
+
+// The screen video flows peer-to-peer and survives on its own. The server
+// socket can drop when the tab is in the background (lots of tab switching),
+// so we silently reconnect into the same session instead of ending the share.
+let session = null, pendingJoin = null, retryTimer = null, retries = 0, slowTimer = null;
+
+function openSocket(hello) {
+  const sock = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws`);
+  ws = sock;
+  sock.onopen = () => sock.send(JSON.stringify(hello));
+  sock.onmessage = (ev) => { if (ws === sock) handle(JSON.parse(ev.data)); };
+  sock.onclose = () => { if (ws === sock) { ws = null; onSocketClosed(); } };
+}
+
+function connect(code, name) {
+  return new Promise((resolve, reject) => {
+    pendingJoin = { resolve, reject };
+    openSocket({ type: "join", code, name });
+  });
+}
+
+function handle(msg) {
+  switch (msg.type) {
+    case "joined":
+      session = { id: msg.id, token: msg.token }; joined = true;
+      pendingJoin?.resolve(msg); pendingJoin = null;
+      break;
+    case "error":
+      if (pendingJoin) { pendingJoin.reject(new Error(msg.message)); pendingJoin = null; const s = ws; ws = null; s?.close(); }
+      break;
+    case "resumed":
+      retries = 0; clearTimeout(slowTimer); showMsg($("shareMsg"), "");
+      refreshStatus();
+      if (stream && (!pc || pc.connectionState !== "connected")) restartPeer();
+      break;
+    case "expired": endSession("Your session expired. Please connect again."); break;
+    case "signal": chain = chain.then(() => onSignal(msg.data)).catch(console.error); break;
+    case "kicked": endSession("The room host removed you from the display."); break;
+    case "display-gone": endSession("The display was turned off."); break;
+  }
+}
+
+function onSocketClosed() {
+  if (pendingJoin) { pendingJoin.reject(new Error("Couldn't reach the ShareCast server.")); pendingJoin = null; return; }
+  if (!joined) return;
+  clearTimeout(slowTimer);
+  slowTimer = setTimeout(() => {
+    if (joined && !ws) showMsg($("shareMsg"), stream ? "Reconnecting… your screen is still being shared." : "Reconnecting to the display…", "info");
+  }, 3000);
+  scheduleResume();
+}
+
+function scheduleResume(now = false) {
+  clearTimeout(retryTimer);
+  const delay = now ? 0 : Math.min(5000, 400 * 2 ** retries++);
+  retryTimer = setTimeout(() => {
+    if (joined && !ws && session) openSocket({ type: "resume", id: session.id, token: session.token });
+  }, delay);
+}
+// reconnect immediately when the tab comes back or the network returns
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && joined && !ws) scheduleResume(true); });
+addEventListener("online", () => { if (joined && !ws) scheduleResume(true); });
+
+function refreshStatus() {
+  if (!joined) return;
+  if (!stream) setStatus("ok", "Connected — ready to share");
+  else if (paused) setStatus("paused", "Paused — the display shows a pause screen");
+  else if (pc && pc.connectionState === "connected") setStatus("live", "Sharing to the display");
+  else setStatus("ok", "Starting…");
+}
+
+async function onSignal(data) {
+  if (!data) return;
+  if (data.kind === "reoffer") { if (stream) restartPeer(); return; }
+  if (!pc) return;
+  if (data.kind === "answer") await pc.setRemoteDescription({ type: "answer", sdp: data.sdp });
+  else if (data.kind === "ice" && data.candidate) await pc.addIceCandidate(data.candidate);
+}
+
+let healTimer = null, healAttempts = 0;
+function restartPeer() {
+  if (!stream) return;
+  clearTimeout(healTimer);
+  chain = Promise.resolve();
+  startPeer(stream).catch(console.error);
+}
+
+// ---------- join ----------
+$("joinForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const code = $("code").value.replace(/\D/g, "");
+  const name = $("name").value.trim() || "Guest";
+  if (code.length !== 6) return showMsg($("joinMsg"), "The passcode has 6 digits.");
+  store("sc-name", name);
+  $("joinBtn").disabled = true; $("joinBtn").textContent = "Connecting…";
+  try {
+    const info = await connect(code, name);
+    showMsg($("joinMsg"), "");
+    $("roomText").textContent = "Display: " + info.room;
+    setStatus("ok", "Connected — ready to share");
+    show("share");
+    history.replaceState(null, "", location.pathname);
+  } catch (err) {
+    showMsg($("joinMsg"), err.message);
+  } finally {
+    $("joinBtn").disabled = false; $("joinBtn").textContent = "Connect";
+  }
+});
+
+// ---------- sharing ----------
+async function pickScreen() {
+  const motion = $("optMotion").checked;
+  return navigator.mediaDevices.getDisplayMedia({
+    video: { frameRate: { ideal: motion ? 60 : 30 }, width: { ideal: 1920 }, height: { ideal: 1080 } },
+    audio: $("optAudio").checked,
+    selfBrowserSurface: "exclude",
+    surfaceSwitching: "include",
+  });
+}
+
+async function startPeer(s) {
+  closePeer(false);
+  const thisPc = new RTCPeerConnection({ iceServers: ICE });
+  pc = thisPc;
+  pc.onicecandidate = (e) => e.candidate && wsSend({ type: "signal", data: { kind: "ice", candidate: e.candidate } });
+  pc.onconnectionstatechange = () => {
+    if (pc !== thisPc) return;
+    const st = thisPc.connectionState;
+    clearTimeout(healTimer);
+    if (st === "connected") {
+      healAttempts = 0; refreshStatus();
+      if (ws) showMsg($("shareMsg"), "");
+    } else if (st === "disconnected" || st === "failed") {
+      // self-heal: rebuild the video link with a fresh offer
+      healTimer = setTimeout(() => {
+        if (pc !== thisPc || thisPc.connectionState === "connected") return;
+        if (++healAttempts > 6) {
+          showMsg($("shareMsg"), "Video connection keeps failing. Make sure this device is on the same network as the display.");
+          return;
+        }
+        restartPeer();
+      }, st === "failed" ? 500 : 3000);
+    }
+  };
+  const motion = $("optMotion").checked;
+  for (const track of s.getTracks()) {
+    if (track.kind === "video") track.contentHint = motion ? "motion" : "detail";
+    pc.addTrack(track, s);
+  }
+  const offer = await pc.createOffer();
+  await pc.setLocalDescription(offer);
+  for (const sender of pc.getSenders()) {
+    if (sender.track && sender.track.kind === "video") {
+      const p = sender.getParameters();
+      p.encodings = p.encodings && p.encodings.length ? p.encodings : [{}];
+      p.encodings[0].maxBitrate = MAX_BITRATE;
+      p.degradationPreference = motion ? "maintain-framerate" : "maintain-resolution";
+      try { await sender.setParameters(p); } catch (e) { console.warn(e); }
+    }
+  }
+  wsSend({ type: "signal", data: { kind: "offer", sdp: offer.sdp } });
+}
+
+function closePeer(notify = true) {
+  if (pc) { pc.close(); pc = null; }
+  if (notify) wsSend({ type: "signal", data: { kind: "stop" } });
+}
+
+function stopStream() {
+  if (stream) stream.getTracks().forEach((t) => t.stop());
+  stream = null; $("preview").srcObject = null;
+}
+
+async function beginShare() {
+  showMsg($("shareMsg"), "");
+  let s;
+  try { s = await pickScreen(); }
+  catch (err) {
+    if (err.name !== "NotAllowedError" && err.name !== "AbortError") showMsg($("shareMsg"), "Couldn't capture the screen: " + err.message);
+    return;
+  }
+  stopStream();
+  stream = s;
+  stream.getVideoTracks()[0].addEventListener("ended", () => stopShare());  // browser's own "Stop sharing" bar
+  $("preview").srcObject = stream;
+  paused = false; $("pauseBtn").textContent = "Pause";
+  $("idleBox").classList.add("hidden"); $("liveBox").classList.remove("hidden");
+  setStatus("ok", "Starting…");
+  chain = Promise.resolve();
+  await startPeer(stream);
+}
+
+function stopShare() {
+  closePeer(true);
+  stopStream();
+  $("liveBox").classList.add("hidden"); $("idleBox").classList.remove("hidden");
+  if (joined) setStatus("ok", "Connected — ready to share");
+}
+
+function endSession(reason) {
+  joined = false; session = null;
+  clearTimeout(retryTimer); clearTimeout(slowTimer); clearTimeout(healTimer);
+  closePeer(false); stopStream();
+  if (ws) { const s = ws; ws = null; s.close(); }
+  showMsg($("shareMsg"), "");
+  $("liveBox").classList.add("hidden"); $("idleBox").classList.remove("hidden");
+  show("join");
+  showMsg($("joinMsg"), reason || "", "info");
+}
+
+$("shareBtn").addEventListener("click", beginShare);
+$("switchBtn").addEventListener("click", beginShare);
+$("stopBtn").addEventListener("click", stopShare);
+$("leaveBtn").addEventListener("click", () => { closePeer(true); wsSend({ type: "leave" }); endSession("Disconnected."); });
+$("pauseBtn").addEventListener("click", () => {
+  if (!stream) return;
+  paused = !paused;
+  stream.getVideoTracks().forEach((t) => (t.enabled = !paused));
+  $("pauseBtn").textContent = paused ? "Resume" : "Pause";
+  wsSend({ type: "paused", paused });
+  setStatus(paused ? "paused" : "live", paused ? "Paused — the display shows a pause screen" : "Sharing to the display");
+});
+window.addEventListener("pagehide", () => { if (joined) { closePeer(true); wsSend({ type: "leave" }); } });
+</script>
+</body>
+</html>
